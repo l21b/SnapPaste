@@ -598,9 +598,16 @@ pub fn handle_window_focus(ui: &MainWindow, focused: bool) {
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = main_window_hwnd(ui) {
         let foreground = unsafe { GetForegroundWindow() };
+        let mut foreground_pid = 0u32;
+        if !foreground.is_null() {
+            unsafe {
+                GetWindowThreadProcessId(foreground, &mut foreground_pid);
+            }
+        }
         // Ignore stale loss events from a rapid hide/show, and focus transferred
         // to one of our own native popups rather than an external application.
         if foreground == hwnd
+            || foreground_pid == unsafe { GetCurrentProcessId() }
             || (!foreground.is_null() && unsafe { GetAncestor(foreground, GA_ROOTOWNER) } == hwnd)
         {
             return;

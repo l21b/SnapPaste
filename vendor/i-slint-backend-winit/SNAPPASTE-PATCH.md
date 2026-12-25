@@ -17,3 +17,7 @@ winitwindowadapter.rs: Windows visibility changes cloak undecorated layered wind
 across winit's set_visible(true), strip WS_CAPTION/WS_BORDER/WS_SYSMENU/WS_EX_WINDOWEDGE
 while restoring WS_POPUP + WS_EX_LAYERED | WS_EX_TOOLWINDOW, and draw synchronously
 before uncloaking so winit's style rewrite never flashes a classic basic-theme frame.
+
+renderer/sw.rs also attaches a hidden WS_EX_TOOLWINDOW owner window and sets
+with_skip_taskbar(true) for undecorated Windows popups so winit never sets
+WindowFlags::ON_TASKBAR / WS_EX_APPWINDOW or flashes a taskbar icon on show.

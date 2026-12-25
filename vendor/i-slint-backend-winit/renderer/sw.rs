@@ -189,8 +189,20 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
     ) -> Result<Arc<winit::window::Window>, PlatformError> {
         // Windows software frames use per-pixel layered presentation, not DWM
         // glass plus a clipped GDI blit. Do not enable winit's glass extension.
+        // For undecorated popups, attach a hidden toolwindow owner and skip the
+        // taskbar so winit never sets WS_EX_APPWINDOW or flashes a taskbar icon.
         #[cfg(target_os = "windows")]
-        let window_attributes = window_attributes.with_transparent(false);
+        let window_attributes = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            let mut attrs = window_attributes.with_transparent(false);
+            if !attrs.decorations {
+                attrs = attrs.with_skip_taskbar(true);
+                if let Some(owner) = windows_hidden_owner_hwnd() {
+                    attrs = attrs.with_owner_window(owner);
+                }
+            }
+            attrs
+        };
         let winit_window =
             active_event_loop.create_window(window_attributes).map_err(|winit_os_error| {
                 PlatformError::from(format!(
@@ -264,4 +276,48 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
         drop(self._context.borrow_mut().take());
         Ok(())
     }
+}
+
+#[cfg(target_os = "windows")]
+fn windows_hidden_owner_hwnd() -> Option<isize> {
+    use std::cell::Cell;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_EX_TOOLWINDOW, WS_POPUP};
+
+    thread_local! {
+        static HIDDEN_OWNER: Cell<isize> = const { Cell::new(0) };
+    }
+
+    HIDDEN_OWNER.with(|slot| {
+        let existing = slot.get();
+        if existing != 0 {
+            return Some(existing);
+        }
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        let created = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                PCWSTR(class.as_ptr()),
+                PCWSTR::null(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        let Ok(hwnd) = created else {
+            return None;
+        };
+        let raw = hwnd.0 as isize;
+        if raw == 0 {
+            return None;
+        }
+        slot.set(raw);
+        Some(raw)
+    })
 }
