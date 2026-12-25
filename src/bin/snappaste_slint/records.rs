@@ -15,6 +15,8 @@ pub struct ViewState {
     pub has_more: bool,
     #[cfg(target_os = "windows")]
     pub paste_target: Option<isize>,
+    #[cfg(target_os = "windows")]
+    pub last_hotkey_cursor: Option<(i32, i32)>,
 }
 
 impl Default for ViewState {
@@ -27,6 +29,8 @@ impl Default for ViewState {
             has_more: false,
             #[cfg(target_os = "windows")]
             paste_target: None,
+            #[cfg(target_os = "windows")]
+            last_hotkey_cursor: None,
         }
     }
 }

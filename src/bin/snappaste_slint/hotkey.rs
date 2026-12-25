@@ -1,6 +1,6 @@
 use crate::MainWindow;
 use crate::records::ViewState;
-use crate::window::show_main_window_from_hotkey;
+use crate::window::handle_hotkey_pressed;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -101,13 +101,7 @@ pub fn install_hotkey_handler(
 
         let state = state.clone();
         if let Err(error) = weak.upgrade_in_event_loop(move |ui| {
-            if ui.window().is_visible() {
-                if let Err(error) = ui.hide() {
-                    ui.set_status_text(format!("窗口隐藏失败：{error}").into());
-                }
-            } else {
-                show_main_window_from_hotkey(&ui, &state);
-            }
+            handle_hotkey_pressed(&ui, &state);
         }) {
             eprintln!("[Slint] failed to queue hotkey event: {error}");
         }

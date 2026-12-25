@@ -466,8 +466,29 @@ pub fn start_window_drag(_ui: &MainWindow) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+const HOTKEY_TOGGLE_TOLERANCE_PX: i32 = 24;
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn should_toggle_hide_on_hotkey(
+    cursor: (i32, i32),
+    window_rect: (i32, i32, i32, i32),
+    last_hotkey_cursor: Option<(i32, i32)>,
+) -> bool {
+    let (cx, cy) = cursor;
+    let (left, top, right, bottom) = window_rect;
+    if (left..=right).contains(&cx) && (top..=bottom).contains(&cy) {
+        return true;
+    }
+    if let Some((last_x, last_y)) = last_hotkey_cursor {
+        return (cx - last_x).abs() <= HOTKEY_TOGGLE_TOLERANCE_PX
+            && (cy - last_y).abs() <= HOTKEY_TOGGLE_TOLERANCE_PX;
+    }
+    false
+}
+
 #[cfg(target_os = "windows")]
-fn position_near_cursor(ui: &MainWindow) -> Result<(), String> {
+fn position_near_cursor(ui: &MainWindow) -> Result<(i32, i32), String> {
     let hwnd = main_window_hwnd(ui)?;
     unsafe {
         let mut cursor: POINT = std::mem::zeroed();
@@ -510,8 +531,8 @@ fn position_near_cursor(ui: &MainWindow) -> Result<(), String> {
         if SetWindowPos(hwnd, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE) == 0 {
             return Err(std::io::Error::last_os_error().to_string());
         }
+        Ok((cursor.x, cursor.y))
     }
-    Ok(())
 }
 
 // Use the normal search callback so the query state and visible model reset together.
@@ -529,10 +550,58 @@ fn sync_system_theme(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn should_hide_visible_window_on_hotkey(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) -> bool {
+    if !ui.window().is_visible() || ui.get_active_panel().as_str() != "main" {
+        return false;
+    }
+    let Ok(hwnd) = main_window_hwnd(ui) else {
+        return false;
+    };
+    if unsafe { GetForegroundWindow() } != hwnd {
+        return false;
+    }
+    let mut cursor: POINT = unsafe { std::mem::zeroed() };
+    let mut window_rect: RECT = unsafe { std::mem::zeroed() };
+    if unsafe { GetCursorPos(&mut cursor) } == 0
+        || unsafe { GetWindowRect(hwnd, &mut window_rect) } == 0
+    {
+        return false;
+    }
+    let last_cursor = lock_view_state(state).last_hotkey_cursor;
+    should_toggle_hide_on_hotkey(
+        (cursor.x, cursor.y),
+        (
+            window_rect.left,
+            window_rect.top,
+            window_rect.right,
+            window_rect.bottom,
+        ),
+        last_cursor,
+    )
+}
+
+#[cfg(not(target_os = "windows"))]
+fn should_hide_visible_window_on_hotkey(ui: &MainWindow, _state: &Arc<Mutex<ViewState>>) -> bool {
+    ui.window().is_visible()
+}
+
+pub fn handle_hotkey_pressed(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
+    if should_hide_visible_window_on_hotkey(ui, state) {
+        if let Err(error) = ui.hide() {
+            ui.set_status_text(format!("窗口隐藏失败：{error}").into());
+        }
+        return;
+    }
+    show_main_window_from_hotkey(ui, state);
+}
+
 pub fn show_main_window(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
     #[cfg(target_os = "windows")]
     {
-        lock_view_state(state).paste_target = resolve_paste_target();
+        let mut view_state = lock_view_state(state);
+        view_state.paste_target = resolve_paste_target();
+        view_state.last_hotkey_cursor = None;
     }
 
     sync_system_theme(ui, state);
@@ -562,7 +631,9 @@ pub fn show_main_window_from_hotkey(ui: &MainWindow, state: &Arc<Mutex<ViewState
         // Capture the destination before activating our own window.
         lock_view_state(state).paste_target = resolve_paste_target();
         // Move an already-created hidden window near the cursor before revealing it.
-        let _ = position_near_cursor(ui);
+        if !ui.window().is_visible() {
+            let _ = position_near_cursor(ui);
+        }
     }
 
     sync_system_theme(ui, state);
@@ -579,8 +650,9 @@ pub fn show_main_window_from_hotkey(ui: &MainWindow, state: &Arc<Mutex<ViewState
         ui.set_status_text(format!("窗口模式恢复失败：{error}").into());
     }
     #[cfg(target_os = "windows")]
-    if let Err(error) = position_near_cursor(ui) {
-        ui.set_status_text(format!("窗口定位失败：{error}").into());
+    match position_near_cursor(ui) {
+        Ok(cursor) => lock_view_state(state).last_hotkey_cursor = Some(cursor),
+        Err(error) => ui.set_status_text(format!("窗口定位失败：{error}").into()),
     }
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = main_window_hwnd(ui) {
@@ -638,7 +710,7 @@ pub fn install_auto_hide(ui: &MainWindow) {
 
 #[cfg(test)]
 mod tests {
-    use super::{extract_process_name, is_ignorable_window_class};
+    use super::{extract_process_name, is_ignorable_window_class, should_toggle_hide_on_hotkey};
 
     #[test]
     fn ignores_windows_shell_tray_and_desktop_classes() {
@@ -658,5 +730,42 @@ mod tests {
         );
         assert_eq!(extract_process_name("/usr/bin/code"), Some("code"));
         assert_eq!(extract_process_name("   "), None);
+    }
+
+    #[test]
+    fn repeat_hotkey_hides_only_near_same_spot_or_inside_window() {
+        let popup_rect = (512, 516, 776, 937);
+        let last_cursor = Some((500, 500));
+
+        // Same cursor or minor hand tremor toggles hide.
+        assert!(should_toggle_hide_on_hotkey(
+            (500, 500),
+            popup_rect,
+            last_cursor
+        ));
+        assert!(should_toggle_hide_on_hotkey(
+            (510, 508),
+            popup_rect,
+            last_cursor
+        ));
+        // Cursor inside the popup window also toggles hide.
+        assert!(should_toggle_hide_on_hotkey(
+            (600, 700),
+            popup_rect,
+            last_cursor
+        ));
+        // Cursor moved to another spot outside the popup reopens at the new position.
+        assert!(!should_toggle_hide_on_hotkey(
+            (900, 400),
+            popup_rect,
+            last_cursor
+        ));
+        assert!(!should_toggle_hide_on_hotkey(
+            (400, 500),
+            popup_rect,
+            last_cursor
+        ));
+        // Opened via tray (no prior hotkey cursor): outside popup moves to cursor.
+        assert!(!should_toggle_hide_on_hotkey((200, 200), popup_rect, None));
     }
 }
