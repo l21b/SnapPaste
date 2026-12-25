@@ -79,13 +79,12 @@ jobs:
         run: cargo build --release --locked
 
       - name: Preserve verified release executable
-        if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
         uses: actions/upload-artifact@v4
         with:
           name: windows-release-executable
           path: target/release/SnapPaste.exe
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
   build-and-release:
     name: Build Windows release
