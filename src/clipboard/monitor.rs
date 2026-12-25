@@ -1,12 +1,17 @@
 #[cfg(target_os = "windows")]
 use clipboard_master::{CallbackResult, ClipboardHandler, Master};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 /// 时间盾保护窗口（毫秒），用于过滤Windows平台可能出现的连发事件
 const IGNORE_WINDOW_MS: u64 = 400;
+/// 收到系统剪贴板更新通知后短暂等待，避开源应用尚未释放剪贴板锁或延迟渲染的竞争窗口
+#[cfg(target_os = "windows")]
+const CLIPBOARD_SETTLE_DELAY_MS: u64 = 15;
+
+static MONOTONIC_EPOCH: OnceLock<Instant> = OnceLock::new();
 
 // ==========================================
 // 核心监控状态控制器 (State Controller)
@@ -30,10 +35,8 @@ impl MonitorController {
     }
 
     fn now_ms() -> u64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0)
+        let epoch = MONOTONIC_EPOCH.get_or_init(Instant::now);
+        epoch.elapsed().as_millis().min(u64::MAX as u128) as u64
     }
 
     fn check_and_mark_running(&self) -> bool {
@@ -52,8 +55,10 @@ impl MonitorController {
     }
 
     pub fn mark_ignore_changes_for_a_while(&self) {
-        self.ignore_until_ms
-            .store(Self::now_ms() + IGNORE_WINDOW_MS, Ordering::SeqCst);
+        self.ignore_until_ms.store(
+            Self::now_ms().saturating_add(IGNORE_WINDOW_MS),
+            Ordering::SeqCst,
+        );
     }
 
     fn should_ignore(&self) -> bool {
@@ -146,6 +151,13 @@ struct ClipboardEventHandler {
 #[cfg(target_os = "windows")]
 impl ClipboardHandler for ClipboardEventHandler {
     fn on_clipboard_change(&mut self) -> CallbackResult {
+        if !CONTROLLER.is_session_active(self.session_id) {
+            return CallbackResult::Stop;
+        }
+        if CONTROLLER.should_ignore() || CONTROLLER.is_paste_in_progress() {
+            return CallbackResult::Next;
+        }
+        thread::sleep(Duration::from_millis(CLIPBOARD_SETTLE_DELAY_MS));
         if !CONTROLLER.is_session_active(self.session_id) {
             return CallbackResult::Stop;
         }

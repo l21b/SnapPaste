@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex};
-use window::{install_auto_hide, show_main_window};
+use window::{install_auto_hide, install_foreground_tracker, show_main_window};
 
 #[cfg(test)]
 use slint::{ModelRc, VecModel};
@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.window()
         .on_close_requested(|| slint::CloseRequestResponse::HideWindow);
     let _instance_timer = start_single_instance_timer(&ui, state.clone(), instance);
+    let _foreground_tracker = install_foreground_tracker();
     install_auto_hide(&ui);
 
     tray.show()?;

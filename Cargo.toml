@@ -27,7 +27,6 @@ r2d2 = "0.8"
 r2d2_sqlite = "0.25"
 chrono = { version = "0.4", features = ["serde"] }
 arboard = "3.4"
-enigo = "0.6.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 slint = { version = "=1.17.1", default-features = false, features = [
     "std",
@@ -41,6 +40,9 @@ slint = { version = "=1.17.1", default-features = false, features = [
 global-hotkey = "0.7"
 rfd = { version = "0.16", default-features = false, features = ["xdg-portal", "async-std"] }
 
+[target.'cfg(not(windows))'.dependencies]
+enigo = "0.6.1"
+
 [target.'cfg(windows)'.dependencies]
 clipboard-master = "4"
 raw-window-handle = "0.6"
@@ -48,6 +50,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Dwm",
+    "Win32_UI_Accessibility",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_Threading",

@@ -142,12 +142,16 @@ pub fn copy_record_to_clipboard(id: i64) -> Result<(), String> {
             let (width, height, rgba) = snappaste_lib::utils::image::decode_png_rgba(&bytes)?;
             snappaste_lib::clipboard::monitor::mark_ignore_next_change();
             snappaste_lib::clipboard::access::write_image(width, height, rgba)
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?;
+            snappaste_lib::clipboard::monitor::mark_ignore_next_change();
+            Ok(())
         }
         _ => {
             snappaste_lib::clipboard::monitor::mark_ignore_next_change();
             snappaste_lib::clipboard::access::write_text(&record.content)
-                .map_err(|error| error.to_string())
+                .map_err(|error| error.to_string())?;
+            snappaste_lib::clipboard::monitor::mark_ignore_next_change();
+            Ok(())
         }
     }
 }
