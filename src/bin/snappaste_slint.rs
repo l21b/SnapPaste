@@ -288,7 +288,6 @@ fn load_settings_into_ui(ui: &MainWindow) -> Result<Settings, String> {
 }
 
 fn parse_settings_draft(
-    previous: &Settings,
     hotkey: &str,
     theme: &str,
     keep_days: &str,
@@ -324,14 +323,13 @@ fn parse_settings_draft(
         _ => return Err("未知的主题设置".to_string()),
     };
 
-    let mut updated = previous.clone();
-    updated.hotkey = hotkey.to_string();
-    updated.theme = theme;
-    updated.keep_days = keep_days;
-    updated.max_records = max_records;
-    updated.auto_start = auto_start;
-    updated.ai_enabled = false;
-    Ok(updated)
+    Ok(Settings {
+        hotkey: hotkey.to_string(),
+        theme,
+        keep_days,
+        max_records,
+        auto_start,
+    })
 }
 
 fn apply_settings_transaction(
@@ -571,7 +569,6 @@ fn bind_callbacks(
         let result = (|| {
             let previous = snappaste_lib::db::get_settings().map_err(|error| error.to_string())?;
             let updated = parse_settings_draft(
-                &previous,
                 hotkey.as_str(),
                 theme.as_str(),
                 keep_days.as_str(),
@@ -621,7 +618,6 @@ fn bind_callbacks(
                         let imported =
                             snappaste_lib::db::get_settings().map_err(|error| error.to_string())?;
                         let validated = parse_settings_draft(
-                            &imported,
                             &imported.hotkey,
                             theme_token(&imported.theme),
                             &imported.keep_days.to_string(),
@@ -1211,14 +1207,8 @@ mod tests {
     }
 
     #[test]
-    fn settings_draft_updates_visible_fields_and_keeps_hidden_ai_values() {
-        let previous = Settings {
-            ai_enabled: true,
-            ai_api_key: "keep-this-key".to_string(),
-            ..Settings::default()
-        };
-
-        let updated = parse_settings_draft(&previous, "Ctrl+Shift+V", "dark", "0", "1000", true)
+    fn settings_draft_updates_visible_fields() {
+        let updated = parse_settings_draft("Ctrl+Shift+V", "dark", "0", "1000", true)
             .expect("valid settings should parse");
 
         assert_eq!(updated.hotkey, "Ctrl+Shift+V");
@@ -1226,21 +1216,17 @@ mod tests {
         assert_eq!(updated.keep_days, 0);
         assert_eq!(updated.max_records, 1000);
         assert!(updated.auto_start);
-        assert!(!updated.ai_enabled);
-        assert_eq!(updated.ai_api_key, "keep-this-key");
     }
 
     #[test]
     fn settings_draft_rejects_invalid_limits() {
-        let previous = Settings::default();
-
         assert!(
-            parse_settings_draft(&previous, "Alt+Z", "system", "-1", "100", false)
+            parse_settings_draft("Alt+Z", "system", "-1", "100", false)
                 .unwrap_err()
                 .contains("记录保留天数")
         );
         assert!(
-            parse_settings_draft(&previous, "Alt+Z", "system", "1", "100001", false,)
+            parse_settings_draft("Alt+Z", "system", "1", "100001", false)
                 .unwrap_err()
                 .contains("最大记录数")
         );
@@ -1248,10 +1234,8 @@ mod tests {
 
     #[test]
     fn settings_draft_rejects_invalid_hotkey_and_theme() {
-        let previous = Settings::default();
-
-        assert!(parse_settings_draft(&previous, "", "system", "1", "100", false).is_err());
-        assert!(parse_settings_draft(&previous, "Alt+Z", "sepia", "1", "100", false).is_err());
+        assert!(parse_settings_draft("", "system", "1", "100", false).is_err());
+        assert!(parse_settings_draft("Alt+Z", "sepia", "1", "100", false).is_err());
     }
 }
 

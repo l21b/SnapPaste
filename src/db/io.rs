@@ -42,25 +42,11 @@ pub fn collect_favorites_package() -> Result<FavoriteTransferPackage, String> {
         })
         .collect();
 
-    let settings = redact_settings_for_export(get_settings().map_err(|e| e.to_string())?);
+    let settings = get_settings().map_err(|e| e.to_string())?;
     Ok(FavoriteTransferPackage {
         favorites,
         settings,
     })
-}
-
-fn redact_settings_for_export(mut settings: crate::models::Settings) -> crate::models::Settings {
-    settings.ai_api_key.clear();
-    settings
-}
-
-fn preserve_local_secrets(
-    mut imported: crate::models::Settings,
-) -> Result<crate::models::Settings, String> {
-    if imported.ai_api_key.trim().is_empty() {
-        imported.ai_api_key = get_settings().map_err(|e| e.to_string())?.ai_api_key;
-    }
-    Ok(imported)
 }
 
 /// 导出到文件
@@ -166,8 +152,7 @@ pub fn import_favorites_from_payload(payload: &str) -> Result<(i32, bool), Strin
     let imported_count = import_favorite_items(parsed.favorites)?;
 
     let settings_imported = if !parsed.settings.hotkey.is_empty() {
-        let settings = preserve_local_secrets(parsed.settings)?;
-        save_settings(&settings).map_err(|e| e.to_string())?;
+        save_settings(&parsed.settings).map_err(|e| e.to_string())?;
         true
     } else {
         false
@@ -187,21 +172,11 @@ pub fn import_favorites_from_path_sync(path: &str) -> Result<(i32, bool), String
 
 #[cfg(test)]
 mod tests {
-    use super::{import_favorite_items_with_conn, redact_settings_for_export};
+    use super::import_favorite_items_with_conn;
     use crate::db::core::initialize_schema;
     use crate::db::queries::get_records_with_conn;
-    use crate::models::{ContentType, FavoriteTransferItem, Settings};
+    use crate::models::{ContentType, FavoriteTransferItem};
     use rusqlite::Connection;
-
-    #[test]
-    fn exported_settings_do_not_include_api_key() {
-        let settings = Settings {
-            ai_api_key: "secret-key".to_string(),
-            ..Settings::default()
-        };
-
-        assert!(redact_settings_for_export(settings).ai_api_key.is_empty());
-    }
 
     #[test]
     fn favorite_import_is_atomic_when_an_insert_fails() {
