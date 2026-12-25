@@ -17,6 +17,8 @@ use crate::utils::image::{
 
 const ENABLE_IMAGE_RECORDING: bool = false;
 const MIN_IMAGE_RECORD_INTERVAL_MS: u64 = 1200;
+/// 单条文本记录上限（1 MiB），防止误复制超大日志或 Base64 拖慢数据库与列表。
+pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 
 static LAST_IMAGE_RECORD_MS: AtomicU64 = AtomicU64::new(0);
 
@@ -58,11 +60,19 @@ pub fn compute_text_hash(text: &str) -> u64 {
     hasher.finish()
 }
 
+pub fn is_text_within_limit(text: &str) -> bool {
+    text.len() <= MAX_TEXT_BYTES
+}
+
 // ==========================================
 // 核心处理逻辑
 // ==========================================
 
 pub fn init_startup_signature() -> Result<(), String> {
+    if crate::clipboard::access::should_ignore_sensitive_clipboard() {
+        return Ok(());
+    }
+
     let mut ctx = ClipboardContext::new().map_err(|e| format!("Clipboard Init: {:?}", e))?;
 
     if let Ok(text) = ctx.read_text() {
@@ -79,6 +89,10 @@ pub fn init_startup_signature() -> Result<(), String> {
 }
 
 pub fn process_clipboard_change_core() -> Result<bool, String> {
+    if crate::clipboard::access::should_ignore_sensitive_clipboard() {
+        return Ok(false);
+    }
+
     let mut ctx = ClipboardContext::new().map_err(|e| format!("Clipboard Context: {:?}", e))?;
 
     // 在很多复合复制场景（如 Excel/浏览器）中，文本的价值往往高于附带的截图。
@@ -137,7 +151,7 @@ fn try_process_image_change(width: usize, height: usize, raw: Vec<u8>) -> bool {
 }
 
 fn try_process_text_change(text: String) -> bool {
-    if text.trim().is_empty() {
+    if text.trim().is_empty() || !is_text_within_limit(&text) {
         return false;
     }
 
@@ -232,4 +246,17 @@ fn now_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_TEXT_BYTES, is_text_within_limit};
+
+    #[test]
+    fn rejects_text_exceeding_max_size() {
+        let exact = "a".repeat(MAX_TEXT_BYTES);
+        let oversized = "a".repeat(MAX_TEXT_BYTES + 1);
+        assert!(is_text_within_limit(&exact));
+        assert!(!is_text_within_limit(&oversized));
+    }
 }

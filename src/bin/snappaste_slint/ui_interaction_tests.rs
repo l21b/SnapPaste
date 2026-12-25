@@ -391,4 +391,21 @@ fn visible_controls_receive_pointer_events() {
             "transient panels hide on focus loss"
         );
     }
+
+    // Load-more footer appears only when has-more is set and invokes load-more-requested on click.
+    show_window(&ui).unwrap();
+    ui.set_active_panel("main".into());
+    ui.set_records(ModelRc::new(VecModel::from(vec![ClipboardItemData {
+        id: "9".into(),
+        content: "page item".into(),
+        type_label: "文本".into(),
+        ..Default::default()
+    }])));
+    ui.set_has_more(true);
+    let load_more_clicks = Rc::new(Cell::new(0));
+    let observed = load_more_clicks.clone();
+    ui.on_load_more_requested(move || observed.set(observed.get() + 1));
+    click(132., 405.);
+    assert_eq!(load_more_clicks.get(), 1, "load-more footer button");
+    ui.set_has_more(false);
 }

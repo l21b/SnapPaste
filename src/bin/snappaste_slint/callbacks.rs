@@ -1,6 +1,7 @@
 use crate::hotkey::{HotkeyRuntime, with_main_thread_hotkeys};
 use crate::records::{
-    ViewState, copy_record_to_clipboard, lock_view_state, parse_id, refresh_records,
+    ViewState, copy_record_to_clipboard, load_more_records, lock_view_state, parse_id,
+    refresh_records,
 };
 use crate::settings::{
     apply_settings_transaction, apply_theme, load_settings_into_ui, parse_settings_draft,
@@ -19,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const PROJECT_URL: &str = "https://github.com/l21b/SnapPaste";
+const SEARCH_DEBOUNCE_MS: u64 = 120;
 
 struct AtomicFlagGuard {
     flag: Arc<AtomicBool>,
@@ -61,6 +63,7 @@ fn finish_import_on_ui_thread(
                         apply_settings_transaction(runtime, previous, &validated)
                     })?;
                     apply_theme(ui, &validated.theme);
+                    lock_view_state(state).theme = validated.theme;
                     Ok::<(), String>(())
                 })();
                 if let Err(error) = runtime_result {
@@ -113,14 +116,31 @@ pub fn bind_callbacks(
 
     let weak = ui.as_weak();
     let search_state = state.clone();
+    let search_timer = Rc::new(Timer::default());
     ui.on_search_changed(move |keyword| {
+        let trimmed_empty = keyword.trim().is_empty();
         lock_view_state(&search_state).keyword = keyword.to_string();
-        refresh_records(&weak, &search_state);
+        search_timer.stop();
+        if trimmed_empty {
+            refresh_records(&weak, &search_state);
+            return;
+        }
+        let weak = weak.clone();
+        let state = search_state.clone();
+        search_timer.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(SEARCH_DEBOUNCE_MS),
+            move || refresh_records(&weak, &state),
+        );
     });
 
     let weak = ui.as_weak();
     let refresh_state = state.clone();
     ui.on_refresh_requested(move || refresh_records(&weak, &refresh_state));
+
+    let weak = ui.as_weak();
+    let load_more_state = state.clone();
+    ui.on_load_more_requested(move || load_more_records(&weak, &load_more_state));
 
     let weak = ui.as_weak();
     let favorites_state = state.clone();
@@ -270,6 +290,7 @@ pub fn bind_callbacks(
 
         match result {
             Ok(updated) => {
+                lock_view_state(&save_state).theme = updated.theme.clone();
                 apply_theme(&ui, &updated.theme);
                 ui.set_active_panel("main".into());
                 refresh_records(&ui.as_weak(), &save_state);

@@ -1,10 +1,10 @@
 use crate::MainWindow;
-use crate::records::ViewState;
-#[cfg(target_os = "windows")]
-use crate::records::lock_view_state;
+use crate::records::{ViewState, lock_view_state};
+use crate::settings::apply_theme;
 #[cfg(target_os = "windows")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::ComponentHandle;
+use snappaste_lib::models::Theme;
 #[cfg(target_os = "windows")]
 use std::sync::OnceLock;
 #[cfg(target_os = "windows")]
@@ -523,14 +523,19 @@ pub fn reset_search_for_reopen(ui: &MainWindow) {
     }
 }
 
+fn sync_system_theme(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
+    if lock_view_state(state).theme == Theme::System {
+        apply_theme(ui, &Theme::System);
+    }
+}
+
 pub fn show_main_window(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
     #[cfg(target_os = "windows")]
     {
         lock_view_state(state).paste_target = resolve_paste_target();
     }
-    #[cfg(not(target_os = "windows"))]
-    let _ = state;
 
+    sync_system_theme(ui, state);
     ui.set_active_panel("main".into());
     reset_search_for_reopen(ui);
     // Reuse the current model when there was no search to clear.
@@ -559,9 +564,8 @@ pub fn show_main_window_from_hotkey(ui: &MainWindow, state: &Arc<Mutex<ViewState
         // Move an already-created hidden window near the cursor before revealing it.
         let _ = position_near_cursor(ui);
     }
-    #[cfg(not(target_os = "windows"))]
-    let _ = state;
 
+    sync_system_theme(ui, state);
     ui.set_active_panel("main".into());
     reset_search_for_reopen(ui);
     // Reuse the current model when there was no search to clear.

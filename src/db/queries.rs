@@ -112,6 +112,7 @@ fn apply_retention_policy(conn: &rusqlite::Connection, settings: &Settings) -> D
 // =============================================================================
 
 const SELECT_NO_IMAGE_PREFIX: &str = "SELECT id, content_type, COALESCE(content, '') as content, NULL as image_data, COALESCE(is_favorite, 0) as is_favorite, COALESCE(is_pinned, 0) as is_pinned, created_at FROM clipboard_history";
+const SELECT_PREVIEW_PREFIX: &str = "SELECT id, content_type, substr(COALESCE(content, ''), 1, 101) as content, NULL as image_data, COALESCE(is_favorite, 0) as is_favorite, COALESCE(is_pinned, 0) as is_pinned, created_at FROM clipboard_history";
 
 pub fn get_records(
     is_favorite: Option<bool>,
@@ -128,9 +129,37 @@ pub(crate) fn get_records_with_conn(
     limit: Option<i32>,
     offset: Option<i32>,
 ) -> DbResult<Vec<ClipboardRecord>> {
+    query_records_with_prefix(conn, SELECT_NO_IMAGE_PREFIX, is_favorite, limit, offset)
+}
+
+pub fn get_record_previews(
+    is_favorite: Option<bool>,
+    limit: Option<i32>,
+    offset: Option<i32>,
+) -> DbResult<Vec<ClipboardRecord>> {
+    let conn = get_conn()?;
+    get_record_previews_with_conn(&conn, is_favorite, limit, offset)
+}
+
+fn get_record_previews_with_conn(
+    conn: &Connection,
+    is_favorite: Option<bool>,
+    limit: Option<i32>,
+    offset: Option<i32>,
+) -> DbResult<Vec<ClipboardRecord>> {
+    query_records_with_prefix(conn, SELECT_PREVIEW_PREFIX, is_favorite, limit, offset)
+}
+
+fn query_records_with_prefix(
+    conn: &Connection,
+    select_prefix: &str,
+    is_favorite: Option<bool>,
+    limit: Option<i32>,
+    offset: Option<i32>,
+) -> DbResult<Vec<ClipboardRecord>> {
     let limit = limit.map(normalize_limit);
     let offset = normalize_offset(offset.unwrap_or(0));
-    let mut sql = SELECT_NO_IMAGE_PREFIX.to_string();
+    let mut sql = select_prefix.to_string();
     if let Some(fav) = is_favorite {
         sql.push_str(&format!(" WHERE COALESCE(is_favorite, 0) = {}", fav as i32));
     }
@@ -166,20 +195,58 @@ fn search_records_with_conn(
     is_favorite: Option<bool>,
     limit: i32,
 ) -> DbResult<Vec<ClipboardRecord>> {
+    search_records_with_prefix(conn, SELECT_NO_IMAGE_PREFIX, keyword, is_favorite, limit, 0)
+}
+
+pub fn search_record_previews(
+    keyword: &str,
+    is_favorite: Option<bool>,
+    limit: i32,
+    offset: i32,
+) -> DbResult<Vec<ClipboardRecord>> {
+    let conn = get_conn()?;
+    search_record_previews_with_conn(&conn, keyword, is_favorite, limit, offset)
+}
+
+fn search_record_previews_with_conn(
+    conn: &Connection,
+    keyword: &str,
+    is_favorite: Option<bool>,
+    limit: i32,
+    offset: i32,
+) -> DbResult<Vec<ClipboardRecord>> {
+    search_records_with_prefix(
+        conn,
+        SELECT_PREVIEW_PREFIX,
+        keyword,
+        is_favorite,
+        limit,
+        offset,
+    )
+}
+
+fn search_records_with_prefix(
+    conn: &Connection,
+    select_prefix: &str,
+    keyword: &str,
+    is_favorite: Option<bool>,
+    limit: i32,
+    offset: i32,
+) -> DbResult<Vec<ClipboardRecord>> {
     let pattern = escape_like_pattern(keyword);
     let limit = normalize_limit(limit);
-    let mut sql = format!(
-        "{} WHERE content LIKE ?1 ESCAPE '\\'",
-        SELECT_NO_IMAGE_PREFIX
-    );
+    let offset = normalize_offset(offset);
+    let mut sql = format!("{select_prefix} WHERE content LIKE ?1 ESCAPE '\\'");
     if let Some(fav) = is_favorite {
         sql.push_str(&format!(" AND COALESCE(is_favorite, 0) = {}", fav as i32));
     }
-    sql.push_str(" ORDER BY COALESCE(is_pinned, 0) DESC, created_at DESC, id DESC LIMIT ?2");
+    sql.push_str(
+        " ORDER BY COALESCE(is_pinned, 0) DESC, created_at DESC, id DESC LIMIT ?2 OFFSET ?3",
+    );
 
     let mut stmt = conn.prepare_cached(&sql)?;
     let records: Vec<ClipboardRecord> = stmt
-        .query_map(params![pattern, limit], map_record_row)?
+        .query_map(params![pattern, limit, offset], map_record_row)?
         .collect::<Result<_, _>>()?;
     Ok(records)
 }
@@ -298,19 +365,27 @@ pub fn update_record_status(
 // =============================================================================
 
 pub fn get_history(limit: i32, offset: i32) -> Result<Vec<ClipboardRecord>, String> {
-    get_records(None, Some(limit), Some(offset)).map_err(|e| e.to_string())
+    get_record_previews(None, Some(limit), Some(offset)).map_err(|e| e.to_string())
 }
 
-pub fn search_history(keyword: &str, limit: i32) -> Result<Vec<ClipboardRecord>, String> {
-    search_records(keyword, None, limit).map_err(|e| e.to_string())
+pub fn search_history(
+    keyword: &str,
+    limit: i32,
+    offset: i32,
+) -> Result<Vec<ClipboardRecord>, String> {
+    search_record_previews(keyword, None, limit, offset).map_err(|e| e.to_string())
 }
 
 pub fn get_favorites(limit: i32, offset: i32) -> Result<Vec<ClipboardRecord>, String> {
-    get_records(Some(true), Some(limit), Some(offset)).map_err(|e| e.to_string())
+    get_record_previews(Some(true), Some(limit), Some(offset)).map_err(|e| e.to_string())
 }
 
-pub fn search_favorites(keyword: &str, limit: i32) -> Result<Vec<ClipboardRecord>, String> {
-    search_records(keyword, Some(true), limit).map_err(|e| e.to_string())
+pub fn search_favorites(
+    keyword: &str,
+    limit: i32,
+    offset: i32,
+) -> Result<Vec<ClipboardRecord>, String> {
+    search_record_previews(keyword, Some(true), limit, offset).map_err(|e| e.to_string())
 }
 
 pub fn delete_item(id: i64) -> Result<usize, String> {
@@ -624,5 +699,65 @@ mod tests {
         assert_eq!(percent[0].content, "save 50%");
         assert_eq!(underscore.len(), 1);
         assert_eq!(underscore[0].content, "name_value");
+    }
+
+    #[test]
+    fn preview_queries_truncate_long_text_in_sql_while_preserving_full_search() {
+        let mut conn = test_database();
+        let settings = Settings {
+            keep_days: 0,
+            ..Settings::default()
+        };
+        save_settings_with_conn(&conn, &settings).expect("disable age retention");
+
+        let long_content = format!("{}TAIL_TOKEN", "中".repeat(150));
+        add_record_with_conn(
+            &mut conn,
+            text_record(&long_content, "2026-01-01T00:00:00Z", false, false),
+        )
+        .expect("insert long record");
+
+        let previews =
+            super::get_record_previews_with_conn(&conn, None, Some(10), Some(0)).expect("previews");
+        assert_eq!(previews.len(), 1);
+        assert_eq!(previews[0].content.chars().count(), 101);
+
+        let searched = super::search_record_previews_with_conn(&conn, "TAIL_TOKEN", None, 10, 0)
+            .expect("search tail token");
+        assert_eq!(searched.len(), 1);
+        assert_eq!(searched[0].content.chars().count(), 101);
+    }
+
+    #[test]
+    fn search_pagination_supports_offset() {
+        let mut conn = test_database();
+        let settings = Settings {
+            keep_days: 0,
+            ..Settings::default()
+        };
+        save_settings_with_conn(&conn, &settings).expect("disable age retention");
+
+        for idx in 1..=3 {
+            add_record_with_conn(
+                &mut conn,
+                text_record(
+                    &format!("item-{idx}"),
+                    &format!("2026-01-0{idx}T00:00:00Z"),
+                    false,
+                    false,
+                ),
+            )
+            .expect("insert item");
+        }
+
+        let page1 =
+            super::search_record_previews_with_conn(&conn, "item-", None, 2, 0).expect("page 1");
+        let page2 =
+            super::search_record_previews_with_conn(&conn, "item-", None, 2, 2).expect("page 2");
+        assert_eq!(page1.len(), 2);
+        assert_eq!(page1[0].content, "item-3");
+        assert_eq!(page1[1].content, "item-2");
+        assert_eq!(page2.len(), 1);
+        assert_eq!(page2[0].content, "item-1");
     }
 }

@@ -1,18 +1,34 @@
 use crate::{ClipboardItemData, MainWindow};
-use slint::{Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel, Weak};
-use snappaste_lib::models::{ClipboardRecord, ContentType};
+use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel, Weak};
+use snappaste_lib::models::{ClipboardRecord, ContentType, Theme};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 const PAGE_SIZE: i32 = 200;
 const THUMBNAIL_WIDTH: usize = 120;
 const THUMBNAIL_HEIGHT: usize = 82;
 
-#[derive(Default)]
 pub struct ViewState {
     pub keyword: String,
     pub favorites_only: bool,
+    pub theme: Theme,
+    pub loaded_count: i32,
+    pub has_more: bool,
     #[cfg(target_os = "windows")]
     pub paste_target: Option<isize>,
+}
+
+impl Default for ViewState {
+    fn default() -> Self {
+        Self {
+            keyword: String::new(),
+            favorites_only: false,
+            theme: Theme::System,
+            loaded_count: 0,
+            has_more: false,
+            #[cfg(target_os = "windows")]
+            paste_target: None,
+        }
+    }
 }
 
 pub fn lock_view_state(state: &Arc<Mutex<ViewState>>) -> MutexGuard<'_, ViewState> {
@@ -94,33 +110,95 @@ fn to_ui_record(record: ClipboardRecord) -> ClipboardItemData {
     }
 }
 
-fn query_records(state: &ViewState) -> Result<Vec<ClipboardRecord>, String> {
-    let keyword = state.keyword.trim();
-    match (state.favorites_only, keyword.is_empty()) {
-        (false, true) => snappaste_lib::db::get_history(PAGE_SIZE, 0),
-        (false, false) => snappaste_lib::db::search_history(keyword, PAGE_SIZE),
-        (true, true) => snappaste_lib::db::get_favorites(PAGE_SIZE, 0),
-        (true, false) => snappaste_lib::db::search_favorites(keyword, PAGE_SIZE),
+fn query_page(
+    favorites_only: bool,
+    keyword: &str,
+    offset: i32,
+) -> Result<(Vec<ClipboardRecord>, bool), String> {
+    let keyword = keyword.trim();
+    let fetch_limit = PAGE_SIZE + 1;
+    let mut records = match (favorites_only, keyword.is_empty()) {
+        (false, true) => snappaste_lib::db::get_history(fetch_limit, offset)?,
+        (false, false) => snappaste_lib::db::search_history(keyword, fetch_limit, offset)?,
+        (true, true) => snappaste_lib::db::get_favorites(fetch_limit, offset)?,
+        (true, false) => snappaste_lib::db::search_favorites(keyword, fetch_limit, offset)?,
+    };
+    let has_more = records.len() > PAGE_SIZE as usize;
+    if has_more {
+        records.truncate(PAGE_SIZE as usize);
     }
+    Ok((records, has_more))
 }
 
 pub fn refresh_records(ui: &Weak<MainWindow>, state: &Arc<Mutex<ViewState>>) {
     let Some(ui) = ui.upgrade() else {
         return;
     };
-    let (result, favorites_only) = {
+    let (favorites_only, keyword) = {
         let state = lock_view_state(state);
-        (query_records(&state), state.favorites_only)
+        (state.favorites_only, state.keyword.clone())
     };
 
-    match result {
-        Ok(records) => {
+    match query_page(favorites_only, &keyword, 0) {
+        Ok((records, has_more)) => {
+            let loaded_count = records.len() as i32;
+            {
+                let mut state = lock_view_state(state);
+                state.loaded_count = loaded_count;
+                state.has_more = has_more;
+            }
             let model = VecModel::from(records.into_iter().map(to_ui_record).collect::<Vec<_>>());
             ui.set_records(ModelRc::new(model));
             ui.set_favorites_only(favorites_only);
+            ui.set_has_more(has_more);
             ui.set_status_text("".into());
         }
         Err(error) => ui.set_status_text(format!("加载失败：{error}").into()),
+    }
+}
+
+pub fn load_more_records(ui: &Weak<MainWindow>, state: &Arc<Mutex<ViewState>>) {
+    let Some(ui) = ui.upgrade() else {
+        return;
+    };
+    let (favorites_only, keyword, offset, has_more) = {
+        let state = lock_view_state(state);
+        (
+            state.favorites_only,
+            state.keyword.clone(),
+            state.loaded_count,
+            state.has_more,
+        )
+    };
+    if !has_more {
+        return;
+    }
+
+    match query_page(favorites_only, &keyword, offset) {
+        Ok((records, next_has_more)) => {
+            let added = records.len() as i32;
+            {
+                let mut state = lock_view_state(state);
+                state.loaded_count = offset.saturating_add(added);
+                state.has_more = next_has_more;
+            }
+            let new_items = records.into_iter().map(to_ui_record);
+            let existing = ui.get_records();
+            if let Some(vec_model) = existing
+                .as_any()
+                .downcast_ref::<VecModel<ClipboardItemData>>()
+            {
+                for item in new_items {
+                    vec_model.push(item);
+                }
+            } else {
+                let mut combined: Vec<ClipboardItemData> = existing.iter().collect();
+                combined.extend(new_items);
+                ui.set_records(ModelRc::new(VecModel::from(combined)));
+            }
+            ui.set_has_more(next_has_more);
+        }
+        Err(error) => ui.set_status_text(format!("加载更多失败：{error}").into()),
     }
 }
 

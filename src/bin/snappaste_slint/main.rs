@@ -52,7 +52,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     apply_theme(&ui, &settings.theme);
     let _ = load_settings_into_ui(&ui);
 
-    let state = Arc::new(Mutex::new(ViewState::default()));
+    let state = Arc::new(Mutex::new(ViewState {
+        theme: settings.theme.clone(),
+        ..ViewState::default()
+    }));
     let active_hotkey_id = Arc::new(AtomicU32::new(0));
     let hotkeys = Rc::new(RefCell::new(HotkeyRuntime::new(active_hotkey_id.clone())?));
     let _hotkeys_guard = install_main_thread_hotkeys(hotkeys.clone());
