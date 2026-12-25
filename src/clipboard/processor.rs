@@ -64,6 +64,18 @@ pub fn is_text_within_limit(text: &str) -> bool {
     text.len() <= MAX_TEXT_BYTES
 }
 
+/// 当 SnapPaste 主动把历史记录写回系统剪贴板时同步更新签名，
+/// 避免用户随后再次复制上一条内容时被误判为“未变化”而漏记。
+pub fn sync_text_signature(text: &str) {
+    let signature = compute_text_hash(text);
+    *lock_last_signature() = ClipboardSignature::Text(signature);
+}
+
+pub fn sync_image_signature(width: usize, height: usize, raw: &[u8]) {
+    let signature = image_signature(width, height, raw);
+    *lock_last_signature() = ClipboardSignature::Image(signature);
+}
+
 // ==========================================
 // 核心处理逻辑
 // ==========================================
@@ -250,7 +262,10 @@ fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TEXT_BYTES, is_text_within_limit};
+    use super::{
+        ClipboardSignature, MAX_TEXT_BYTES, compute_text_hash, is_text_within_limit,
+        lock_last_signature, sync_text_signature,
+    };
 
     #[test]
     fn rejects_text_exceeding_max_size() {
@@ -258,5 +273,19 @@ mod tests {
         let oversized = "a".repeat(MAX_TEXT_BYTES + 1);
         assert!(is_text_within_limit(&exact));
         assert!(!is_text_within_limit(&oversized));
+    }
+
+    #[test]
+    fn sync_text_signature_updates_last_signature() {
+        sync_text_signature("alpha");
+        assert!(matches!(
+            *lock_last_signature(),
+            ClipboardSignature::Text(sig) if sig == compute_text_hash("alpha")
+        ));
+        sync_text_signature("beta");
+        assert!(matches!(
+            *lock_last_signature(),
+            ClipboardSignature::Text(sig) if sig == compute_text_hash("beta")
+        ));
     }
 }

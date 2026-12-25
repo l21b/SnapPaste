@@ -1,5 +1,5 @@
 use crate::MainWindow;
-use crate::records::{ViewState, lock_view_state};
+use crate::records::{ViewState, lock_view_state, refresh_records};
 use crate::settings::apply_theme;
 #[cfg(target_os = "windows")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -550,6 +550,12 @@ fn sync_system_theme(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
     }
 }
 
+fn flush_dirty_records(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
+    if lock_view_state(state).records_dirty {
+        refresh_records(&ui.as_weak(), state);
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn should_hide_visible_window_on_hotkey(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) -> bool {
     if !ui.window().is_visible() || ui.get_active_panel().as_str() != "main" {
@@ -607,7 +613,8 @@ pub fn show_main_window(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
     sync_system_theme(ui, state);
     ui.set_active_panel("main".into());
     reset_search_for_reopen(ui);
-    // Reuse the current model when there was no search to clear.
+    flush_dirty_records(ui, state);
+    // Reuse the current model when there was no search to clear and no background updates.
     if let Err(error) = show_window(ui) {
         ui.set_status_text(format!("窗口显示失败：{error}").into());
         return;
@@ -639,7 +646,8 @@ pub fn show_main_window_from_hotkey(ui: &MainWindow, state: &Arc<Mutex<ViewState
     sync_system_theme(ui, state);
     ui.set_active_panel("main".into());
     reset_search_for_reopen(ui);
-    // Reuse the current model when there was no search to clear.
+    flush_dirty_records(ui, state);
+    // Reuse the current model when there was no search to clear and no background updates.
 
     if let Err(error) = show_window(ui) {
         ui.set_status_text(format!("窗口显示失败：{error}").into());

@@ -94,13 +94,13 @@ fn apply_retention_policy(conn: &rusqlite::Connection, settings: &Settings) -> D
 
     if keep_days > 0 {
         conn.execute(
-            "DELETE FROM clipboard_history WHERE COALESCE(is_favorite, 0) = 0 AND julianday(created_at) < julianday('now', ?1)",
+            "DELETE FROM clipboard_history WHERE COALESCE(is_favorite, 0) = 0 AND COALESCE(is_pinned, 0) = 0 AND julianday(created_at) < julianday('now', ?1)",
             params![format!("-{} days", keep_days)],
         )?;
     }
     if max_records > 0 {
         conn.execute(
-            "DELETE FROM clipboard_history WHERE COALESCE(is_favorite, 0) = 0 AND id NOT IN (SELECT id FROM clipboard_history WHERE COALESCE(is_favorite, 0) = 0 ORDER BY created_at DESC, id DESC LIMIT ?1)",
+            "DELETE FROM clipboard_history WHERE COALESCE(is_favorite, 0) = 0 AND COALESCE(is_pinned, 0) = 0 AND id NOT IN (SELECT id FROM clipboard_history WHERE COALESCE(is_favorite, 0) = 0 AND COALESCE(is_pinned, 0) = 0 ORDER BY created_at DESC, id DESC LIMIT ?1)",
             params![max_records],
         )?;
     }
@@ -759,5 +759,48 @@ mod tests {
         assert_eq!(page1[1].content, "item-2");
         assert_eq!(page2.len(), 1);
         assert_eq!(page2[0].content, "item-1");
+    }
+
+    #[test]
+    fn retention_never_removes_pinned_records() {
+        let mut conn = test_database();
+        let disabled = Settings {
+            keep_days: 0,
+            max_records: 0,
+            ..Settings::default()
+        };
+        save_settings_with_conn(&conn, &disabled).expect("disable retention for setup");
+
+        add_record_with_conn(
+            &mut conn,
+            text_record("old-pinned", "2020-01-01T00:00:00Z", false, true),
+        )
+        .expect("insert pinned");
+        add_record_with_conn(
+            &mut conn,
+            text_record("old-normal", "2020-01-01T00:00:01Z", false, false),
+        )
+        .expect("insert old normal");
+        add_record_with_conn(
+            &mut conn,
+            text_record("fresh-1", "2099-01-01T00:00:00Z", false, false),
+        )
+        .expect("insert fresh 1");
+        add_record_with_conn(
+            &mut conn,
+            text_record("fresh-2", "2099-01-02T00:00:00Z", false, false),
+        )
+        .expect("insert fresh 2");
+
+        let strict = Settings {
+            keep_days: 1,
+            max_records: 1,
+            ..Settings::default()
+        };
+        save_settings_with_conn(&conn, &strict).expect("apply strict retention");
+
+        let remaining = get_records_with_conn(&conn, None, None, None).expect("query remaining");
+        let contents: Vec<&str> = remaining.iter().map(|r| r.content.as_str()).collect();
+        assert_eq!(contents, vec!["old-pinned", "fresh-2"]);
     }
 }

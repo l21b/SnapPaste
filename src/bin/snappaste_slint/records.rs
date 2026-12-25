@@ -13,6 +13,7 @@ pub struct ViewState {
     pub theme: Theme,
     pub loaded_count: i32,
     pub has_more: bool,
+    pub records_dirty: bool,
     #[cfg(target_os = "windows")]
     pub paste_target: Option<isize>,
     #[cfg(target_os = "windows")]
@@ -27,6 +28,7 @@ impl Default for ViewState {
             theme: Theme::System,
             loaded_count: 0,
             has_more: false,
+            records_dirty: false,
             #[cfg(target_os = "windows")]
             paste_target: None,
             #[cfg(target_os = "windows")]
@@ -51,10 +53,28 @@ fn content_type_label(content_type: &ContentType) -> &'static str {
 }
 
 pub fn display_content(record: &ClipboardRecord) -> String {
-    let mut text = record.content.clone();
     const MAX_CHARS: usize = 100;
-    if text.chars().count() > MAX_CHARS {
-        text = text.chars().take(MAX_CHARS).collect::<String>() + "…";
+    const MAX_LINES: usize = 3;
+
+    let normalized = record.content.replace("\r\n", "\n");
+    let trimmed = normalized.trim_matches('\n');
+    let mut lines = trimmed.split('\n');
+    let mut kept_lines = Vec::with_capacity(MAX_LINES);
+    for _ in 0..MAX_LINES {
+        if let Some(line) = lines.next() {
+            kept_lines.push(line);
+        } else {
+            break;
+        }
+    }
+    let truncated_lines = lines.next().is_some();
+    let mut text = kept_lines.join("\n");
+    let truncated_chars = text.chars().count() > MAX_CHARS;
+    if truncated_chars {
+        text = text.chars().take(MAX_CHARS).collect::<String>();
+    }
+    if truncated_chars || truncated_lines {
+        text.push('…');
     }
     text
 }
@@ -150,6 +170,7 @@ pub fn refresh_records(ui: &Weak<MainWindow>, state: &Arc<Mutex<ViewState>>) {
                 let mut state = lock_view_state(state);
                 state.loaded_count = loaded_count;
                 state.has_more = has_more;
+                state.records_dirty = false;
             }
             let model = VecModel::from(records.into_iter().map(to_ui_record).collect::<Vec<_>>());
             ui.set_records(ModelRc::new(model));
@@ -223,6 +244,7 @@ pub fn copy_record_to_clipboard(id: i64) -> Result<(), String> {
                 .ok_or_else(|| "图片记录缺少数据".to_string())?;
             let (width, height, rgba) = snappaste_lib::utils::image::decode_png_rgba(&bytes)?;
             snappaste_lib::clipboard::monitor::mark_ignore_next_change();
+            snappaste_lib::clipboard::processor::sync_image_signature(width, height, &rgba);
             snappaste_lib::clipboard::access::write_image(width, height, rgba)
                 .map_err(|error| error.to_string())?;
             snappaste_lib::clipboard::monitor::mark_ignore_next_change();
@@ -230,6 +252,7 @@ pub fn copy_record_to_clipboard(id: i64) -> Result<(), String> {
         }
         _ => {
             snappaste_lib::clipboard::monitor::mark_ignore_next_change();
+            snappaste_lib::clipboard::processor::sync_text_signature(&record.content);
             snappaste_lib::clipboard::access::write_text(&record.content)
                 .map_err(|error| error.to_string())?;
             snappaste_lib::clipboard::monitor::mark_ignore_next_change();
@@ -257,5 +280,7 @@ mod tests {
         record.content = "文".repeat(101);
         assert_eq!(display_content(&record), format!("{}…", "文".repeat(100)));
         assert_eq!(record.content.chars().count(), 101);
+        record.content = "\n\nline1\r\nline2\r\nline3\r\nline4\n".into();
+        assert_eq!(display_content(&record), "line1\nline2\nline3…");
     }
 }

@@ -8,7 +8,7 @@ export component RecordRow inherits Rectangle {
     callback favorite-changed(string, bool);
     callback pinned-changed(string, bool);
 
-    height: max(root.item.has-image ? 98px : 72px, content-text.y + content-text.preferred-height + 15px);
+    height: max(root.item.has-image ? 98px : 72px, content-text.y + content-text.height + 15px);
     background: row-touch.has-hover ? UiPalette.row-hover : transparent;
 
     row-touch := TouchArea {
@@ -56,7 +56,7 @@ export component RecordRow inherits Rectangle {
             x: root.item.has-image ? 92px : 16px;
             y: 38px;
             width: root.item.has-image ? parent.width - 108px : parent.width - 32px;
-            height: self.preferred-height;
+            height: min(self.preferred-height, 58px);
             text: root.item.content;
             color: UiPalette.text;
             font-size: 13px;

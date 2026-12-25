@@ -122,7 +122,10 @@ pub(crate) fn initialize_schema(conn: &rusqlite::Connection) -> DbResult<()> {
             id INTEGER PRIMARY KEY CHECK (id = 1),
             config TEXT NOT NULL
         );
-        CREATE INDEX IF NOT EXISTS idx_created_at ON clipboard_history(created_at DESC);",
+        CREATE INDEX IF NOT EXISTS idx_created_at ON clipboard_history(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_history_dedup ON clipboard_history(content_type, content);
+        CREATE INDEX IF NOT EXISTS idx_history_order ON clipboard_history(COALESCE(is_pinned, 0) DESC, created_at DESC, id DESC);
+        CREATE INDEX IF NOT EXISTS idx_history_favorite_order ON clipboard_history(COALESCE(is_favorite, 0), COALESCE(is_pinned, 0) DESC, created_at DESC, id DESC);",
     )?;
 
     let json = serde_json::to_string(&Settings::default())?;
@@ -146,6 +149,8 @@ pub fn init_database() -> DbResult<()> {
         c.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
+             PRAGMA temp_store=MEMORY;
+             PRAGMA cache_size=-4000;
              PRAGMA busy_timeout=5000;", // 防止被其他线程锁住时的瞬间报错
         )
     });

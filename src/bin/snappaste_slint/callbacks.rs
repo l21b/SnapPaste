@@ -442,7 +442,11 @@ pub fn start_clipboard_monitor(ui: &MainWindow, state: Arc<Mutex<ViewState>>) {
         snappaste_lib::clipboard::monitor::start_monitoring_with_callback(move || {
             let state = state.clone();
             if let Err(error) = weak.upgrade_in_event_loop(move |ui| {
-                refresh_records(&ui.as_weak(), &state);
+                if ui.window().is_visible() {
+                    refresh_records(&ui.as_weak(), &state);
+                } else {
+                    lock_view_state(&state).records_dirty = true;
+                }
             }) {
                 eprintln!("[Slint] failed to queue clipboard refresh: {error}");
             }

@@ -18,7 +18,10 @@ pub fn apply_theme(ui: &MainWindow, theme: &Theme) {
         Theme::Light => false,
         Theme::System => snappaste_lib::slint_support::shell::system_uses_dark_theme(),
     };
-    ui.global::<UiPalette>().set_dark_mode(dark_mode);
+    let palette = ui.global::<UiPalette>();
+    if palette.get_dark_mode() != dark_mode {
+        palette.set_dark_mode(dark_mode);
+    }
 }
 
 pub fn load_settings_into_ui(ui: &MainWindow) -> Result<Settings, String> {
