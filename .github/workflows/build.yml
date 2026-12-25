@@ -137,7 +137,7 @@ jobs:
           if (!(Test-Path -LiteralPath $notesPath)) { throw "Missing release notes: $notesPath" }
           Copy-Item -LiteralPath $notesPath -Destination "$releaseDir/release-notes.md"
 
-      - name: Create draft GitHub release
+      - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -146,6 +146,6 @@ jobs:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
           name: ${{ inputs.release_tag || github.ref_name }}
           body_path: target/release/release-notes.md
-          draft: true
+          draft: false
           prerelease: false
           generate_release_notes: false
