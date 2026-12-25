@@ -38,12 +38,14 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 #[cfg(target_os = "windows")]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, BringWindowToTop, EVENT_SYSTEM_FOREGROUND, GA_ROOTOWNER, GWL_EXSTYLE,
-    GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
+    GWL_STYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW,
     GetWindowRect, GetWindowThreadProcessId, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
     IsWindow, OBJID_WINDOW, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_NCLBUTTONDOWN, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW,
+    SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_NCLBUTTONDOWN, WS_BORDER, WS_CAPTION,
+    WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX,
+    WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
 };
 
 #[cfg(target_os = "windows")]
@@ -386,25 +388,62 @@ fn main_window_hwnd(ui: &MainWindow) -> Result<HWND, String> {
 }
 
 #[cfg(target_os = "windows")]
-fn configure_tool_window(ui: &MainWindow) -> Result<(), String> {
+fn configure_tool_window(ui: &MainWindow, topmost: bool) -> Result<(), String> {
     let hwnd = main_window_hwnd(ui)?;
     unsafe {
-        let current_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let next_style = (current_style & !(WS_EX_NOACTIVATE as isize)) | WS_EX_TOOLWINDOW as isize;
-        if next_style == current_style {
-            return Ok(());
-        }
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_style);
+        let frame_mask = WS_CAPTION
+            | WS_THICKFRAME
+            | WS_BORDER
+            | WS_DLGFRAME
+            | WS_SYSMENU
+            | WS_MINIMIZEBOX
+            | WS_MAXIMIZEBOX;
+        let current_style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let next_style = (current_style & !frame_mask) | WS_POPUP;
 
-        if SetWindowPos(
-            hwnd,
-            HWND_NOTOPMOST,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        ) == 0
+        let ex_frame_mask = WS_EX_WINDOWEDGE
+            | WS_EX_CLIENTEDGE
+            | WS_EX_DLGMODALFRAME
+            | WS_EX_STATICEDGE
+            | WS_EX_APPWINDOW
+            | WS_EX_NOACTIVATE;
+        let current_ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let next_ex_style = (current_ex_style & !ex_frame_mask) | WS_EX_LAYERED | WS_EX_TOOLWINDOW;
+
+        let mut style_changed = false;
+        if next_style != current_style {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, next_style as isize);
+            style_changed = true;
+        }
+        if next_ex_style != current_ex_style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_ex_style as isize);
+            style_changed = true;
+        }
+
+        if style_changed
+            && SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            ) == 0
+        {
+            return Err(std::io::Error::last_os_error().to_string());
+        }
+
+        if !topmost
+            && SetWindowPos(
+                hwnd,
+                HWND_NOTOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            ) == 0
         {
             return Err(std::io::Error::last_os_error().to_string());
         }
@@ -500,7 +539,7 @@ pub fn show_main_window(ui: &MainWindow, state: &Arc<Mutex<ViewState>>) {
         return;
     }
     #[cfg(target_os = "windows")]
-    if let Err(error) = configure_tool_window(ui) {
+    if let Err(error) = configure_tool_window(ui, false) {
         ui.set_status_text(format!("窗口模式恢复失败：{error}").into());
     }
     #[cfg(target_os = "windows")]
@@ -517,6 +556,8 @@ pub fn show_main_window_from_hotkey(ui: &MainWindow, state: &Arc<Mutex<ViewState
     {
         // Capture the destination before activating our own window.
         lock_view_state(state).paste_target = resolve_paste_target();
+        // Move an already-created hidden window near the cursor before revealing it.
+        let _ = position_near_cursor(ui);
     }
     #[cfg(not(target_os = "windows"))]
     let _ = state;
@@ -530,7 +571,7 @@ pub fn show_main_window_from_hotkey(ui: &MainWindow, state: &Arc<Mutex<ViewState
         return;
     }
     #[cfg(target_os = "windows")]
-    if let Err(error) = configure_tool_window(ui) {
+    if let Err(error) = configure_tool_window(ui, true) {
         ui.set_status_text(format!("窗口模式恢复失败：{error}").into());
     }
     #[cfg(target_os = "windows")]

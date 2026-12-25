@@ -13,5 +13,7 @@ Windows software windows disable winit DWM glass at creation and enable
 WS_EX_LAYERED before surface creation. The patched softbuffer submits full
 premultiplied frames with UpdateLayeredWindow; no visibility-clipped GDI blit.
 
-winitwindowadapter.rs: Windows visibility changes explicitly request a frame after
-mapping, so an initial hidden pre-render is never the only submit.
+winitwindowadapter.rs: Windows visibility changes cloak undecorated layered windows
+across winit's set_visible(true), strip WS_CAPTION/WS_BORDER/WS_SYSMENU/WS_EX_WINDOWEDGE
+while restoring WS_POPUP + WS_EX_LAYERED | WS_EX_TOOLWINDOW, and draw synchronously
+before uncloaking so winit's style rewrite never flashes a classic basic-theme frame.

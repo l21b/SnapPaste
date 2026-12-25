@@ -203,13 +203,45 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             use windows::Win32::Foundation::HWND;
             use windows::Win32::UI::WindowsAndMessaging::{
-                GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_LAYERED,
+                GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, GWL_STYLE, WS_BORDER,
+                WS_CAPTION, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
+                WS_EX_LAYERED, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE,
+                WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
             };
-            if let RawWindowHandle::Win32(handle) = winit_window.window_handle().map_err(|e| e.to_string())?.as_raw() {
+            if let RawWindowHandle::Win32(handle) =
+                winit_window.window_handle().map_err(|e| e.to_string())?.as_raw()
+            {
                 let hwnd = HWND(handle.hwnd.get() as *mut _);
                 unsafe {
-                    let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
+                    if !winit_window.is_decorated() {
+                        let frame_mask = WS_CAPTION.0
+                            | WS_THICKFRAME.0
+                            | WS_BORDER.0
+                            | WS_DLGFRAME.0
+                            | WS_SYSMENU.0
+                            | WS_MINIMIZEBOX.0
+                            | WS_MAXIMIZEBOX.0;
+                        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+                        let next_style = (style & !frame_mask) | WS_POPUP.0;
+                        SetWindowLongPtrW(hwnd, GWL_STYLE, next_style as isize);
+
+                        let ex_frame_mask = WS_EX_WINDOWEDGE.0
+                            | WS_EX_CLIENTEDGE.0
+                            | WS_EX_DLGMODALFRAME.0
+                            | WS_EX_STATICEDGE.0
+                            | WS_EX_APPWINDOW.0;
+                        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+                        let next_ex_style =
+                            (ex_style & !ex_frame_mask) | WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0;
+                        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_ex_style as isize);
+                    } else {
+                        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+                        SetWindowLongPtrW(
+                            hwnd,
+                            GWL_EXSTYLE,
+                            (style | WS_EX_LAYERED.0) as isize,
+                        );
+                    }
                 }
             }
         }

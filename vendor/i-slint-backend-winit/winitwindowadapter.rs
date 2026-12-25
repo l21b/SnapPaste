@@ -1132,11 +1132,21 @@ impl WinitWindowAdapter {
                 let _ = self.draw();
             }
 
-            winit_window.set_visible(true);
-            // Layered software windows must submit again after mapping; a hidden
-            // pre-render is not sufficient to initialize the visible compositor.
             #[cfg(target_os = "windows")]
-            self.request_redraw();
+            let cloak_guard = WindowsBorderlessCloakGuard::enter(&winit_window);
+
+            winit_window.set_visible(true);
+            // winit rewrites GWL_STYLE/GWL_EXSTYLE during visibility transitions,
+            // restoring WS_CAPTION/WS_SYSMENU and dropping WS_EX_LAYERED. Restore
+            // pure borderless layered styles and submit a complete frame while cloaked
+            // so Windows never flashes a classic Basic-Theme toolwindow frame.
+            #[cfg(target_os = "windows")]
+            {
+                enforce_windows_borderless_layered(&winit_window);
+                let _ = self.draw();
+                drop(cloak_guard);
+                self.request_redraw();
+            }
 
             // Refresh the SlintContext color-scheme now that the window is mapped: on some platforms
             // `winit_window.theme()` only reports a real value once the window is shown.
@@ -1752,4 +1762,118 @@ fn canvas_has_explicit_size_set(canvas: &web_sys::HtmlCanvasElement) -> bool {
 
     computed_style.get_property_value("width").ok().as_deref() != Some("auto")
         || computed_style.get_property_value("height").ok().as_deref() != Some("auto")
+}
+
+#[cfg(target_os = "windows")]
+fn windows_hwnd(winit_window: &winit::window::Window) -> Option<windows::Win32::Foundation::HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = winit_window.window_handle().ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(handle) => {
+            Some(windows::Win32::Foundation::HWND(handle.hwnd.get() as *mut _))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "windows")]
+struct WindowsBorderlessCloakGuard(Option<windows::Win32::Foundation::HWND>);
+
+#[cfg(target_os = "windows")]
+impl WindowsBorderlessCloakGuard {
+    fn enter(winit_window: &winit::window::Window) -> Self {
+        if winit_window.is_decorated() {
+            return Self(None);
+        }
+        let Some(hwnd) = windows_hwnd(winit_window) else {
+            return Self(None);
+        };
+        let cloak: u32 = 1;
+        unsafe {
+            let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                hwnd,
+                windows::Win32::Graphics::Dwm::DWMWA_CLOAK,
+                (&cloak as *const u32).cast(),
+                core::mem::size_of::<u32>() as u32,
+            );
+        }
+        Self(Some(hwnd))
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for WindowsBorderlessCloakGuard {
+    fn drop(&mut self) {
+        if let Some(hwnd) = self.0.take() {
+            let cloak: u32 = 0;
+            unsafe {
+                let _ = windows::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+                    hwnd,
+                    windows::Win32::Graphics::Dwm::DWMWA_CLOAK,
+                    (&cloak as *const u32).cast(),
+                    core::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn enforce_windows_borderless_layered(winit_window: &winit::window::Window) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER,
+        WS_CAPTION, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
+        WS_EX_LAYERED, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX,
+        WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
+    };
+
+    if winit_window.is_decorated() {
+        return;
+    }
+    let Some(hwnd) = windows_hwnd(winit_window) else {
+        return;
+    };
+
+    unsafe {
+        let frame_mask = WS_CAPTION.0
+            | WS_THICKFRAME.0
+            | WS_BORDER.0
+            | WS_DLGFRAME.0
+            | WS_SYSMENU.0
+            | WS_MINIMIZEBOX.0
+            | WS_MAXIMIZEBOX.0;
+        let current_style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let next_style = (current_style & !frame_mask) | WS_POPUP.0;
+
+        let ex_frame_mask = WS_EX_WINDOWEDGE.0
+            | WS_EX_CLIENTEDGE.0
+            | WS_EX_DLGMODALFRAME.0
+            | WS_EX_STATICEDGE.0
+            | WS_EX_APPWINDOW.0;
+        let current_ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let next_ex_style =
+            (current_ex_style & !ex_frame_mask) | WS_EX_LAYERED.0 | WS_EX_TOOLWINDOW.0;
+
+        let mut changed = false;
+        if next_style != current_style {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, next_style as isize);
+            changed = true;
+        }
+        if next_ex_style != current_ex_style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next_ex_style as isize);
+            changed = true;
+        }
+        if changed {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
 }
