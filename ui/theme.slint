@@ -1,0 +1,36 @@
+import { Palette } from "std-widgets.slint";
+
+export global UiPalette {
+    in-out property <bool> dark-mode: false;
+    changed dark-mode => { Palette.color-scheme = dark-mode ? ColorScheme.dark : ColorScheme.light; }
+    out property <brush> window: dark-mode ? #1e1e28df : #fffffff0;
+    out property <brush> header: window;
+    out property <brush> surface: dark-mode ? #282837b3 : #f8f9facc;
+    out property <brush> dialog: dark-mode ? #1e1e28f0 : #fffffff0;
+    out property <brush> surface-strong: dark-mode ? #1e1e28 : #ffffff;
+    out property <brush> hover: dark-mode ? #52525f99 : #f3f4f6bf;
+    out property <brush> row-hover: dark-mode ? #60a5fa24 : #2563eb14;
+    out property <brush> pressed: dark-mode ? #404054 : #dde2e9;
+    out property <brush> text: dark-mode ? #f9fafb : #000000;
+    out property <brush> text-muted: dark-mode ? #9ca3af : #646b77;
+    out property <brush> text-faint: dark-mode ? #a1a7b0 : #646b77;
+    out property <brush> border: dark-mode ? #37415180 : #d1d5dbb3;
+    out property <brush> glass-border: dark-mode ? #ffffff18 : #ffffffcc;
+    out property <brush> accent: dark-mode ? #60a5fa : #2563eb;
+    out property <brush> accent-soft: dark-mode ? #60a5fa30 : #2563eb1f;
+    out property <brush> danger: dark-mode ? #f87171 : #ef4444;
+    out property <brush> danger-soft: dark-mode ? #f8717133 : #ef44441f;
+    out property <brush> amber: #f59e0b;
+    out property <brush> amber-soft: #f59e0b24;
+}
+
+export struct ClipboardItemData {
+    id: string,
+    content: string,
+    type-label: string,
+    created-at: string,
+    favorite: bool,
+    pinned: bool,
+    has-image: bool,
+    thumbnail: image,
+}

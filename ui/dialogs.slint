@@ -1,0 +1,394 @@
+import { ScrollView } from "std-widgets.slint";
+import { UiPalette } from "theme.slint";
+import { DialogButton, RowIconButton, SelectField, TextField, ToggleSwitch } from "controls.slint";
+
+export component SettingsDialog inherits Rectangle {
+    in-out property <string> hotkey;
+    in-out property <string> modifier;
+    in-out property <string> key;
+    in-out property <string> theme;
+    in-out property <string> keep-days;
+    in-out property <string> max-records;
+    in-out property <bool> auto-start;
+
+    callback close-requested();
+    callback save-requested(string, string, string, string, bool);
+    callback import-requested();
+    callback export-requested();
+
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: UiPalette.glass-border;
+    background: UiPalette.surface-strong;
+    drop-shadow-blur: 22px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #0000004d;
+    clip: true;
+    TouchArea { }
+
+    settings-header := Rectangle {
+        y: 0;
+        height: 45px;
+        width: 100%;
+        background: transparent;
+
+        Text {
+            x: 13px;
+            width: parent.width - 58px;
+            text: "设置";
+            color: UiPalette.text;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        RowIconButton {
+            x: parent.width - 39px;
+            y: 8px;
+            icon: @image-url("icons/close.svg");
+            tint: UiPalette.text-muted;
+            clicked => { root.close-requested(); }
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            width: 100%;
+            background: UiPalette.border;
+        }
+    }
+
+    settings-body := Rectangle {
+        x: 0;
+        y: 45px;
+        width: 100%;
+        height: parent.height - 92px;
+        background: transparent;
+
+        ScrollView {
+            width: 100%;
+            height: 100%;
+            viewport-width: self.visible-width;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+                alignment: start;
+                Text { text: "快捷键"; color: UiPalette.text; font-size: 12px; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    SelectField {
+                        horizontal-stretch: 1;
+                        options: ["Alt", "Ctrl", "Shift", "Ctrl+Alt", "Ctrl+Shift", "Alt+Shift", "Ctrl+Alt+Shift", "Super"];
+                        value: root.modifier;
+                        selected(value) => { root.modifier = value; root.hotkey = value + "+" + root.key; }
+                    }
+                    TextField {
+                        width: 54px;
+                        horizontal-stretch: 0;
+                        text <=> root.key;
+                        centered: true;
+                        placeholder-text: "Z";
+                        edited(value) => { root.hotkey = root.modifier + "+" + value; }
+                    }
+                }
+                Text { text: "主题"; color: UiPalette.text; font-size: 12px; }
+                SelectField {
+                    options: ["跟随系统", "浅色", "深色"];
+                    value: root.theme == "light" ? "浅色" : root.theme == "dark" ? "深色" : "跟随系统";
+                    selected(value) => {
+                        root.theme = value == "浅色" ? "light" : value == "深色" ? "dark" : "system";
+                    }
+                }
+                Text { text: "记录保留天数"; color: UiPalette.text; font-size: 12px; }
+                TextField { text <=> root.keep-days; placeholder-text: "0"; }
+                Text { text: "0 代表永久保存"; color: UiPalette.text-faint; font-size: 10px; }
+                Text { text: "最大记录数"; color: UiPalette.text; font-size: 12px; }
+                TextField { text <=> root.max-records; placeholder-text: "0"; }
+                Text { text: "0 代表无限制"; color: UiPalette.text-faint; font-size: 10px; }
+                HorizontalLayout {
+                    height: 31px;
+                    Text { text: "开机启动"; color: UiPalette.text; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    ToggleSwitch { checked <=> root.auto-start; }
+                }
+                Rectangle { height: 1px; background: UiPalette.border; }
+                Text { text: "收藏导入导出"; color: UiPalette.text; font-size: 12px; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    DialogButton { horizontal-stretch: 1; text: "导入"; clicked => { root.import-requested(); } }
+                    DialogButton { horizontal-stretch: 1; text: "导出"; clicked => { root.export-requested(); } }
+                }
+                Text { text: "JSON 增量合并，仅包含收藏内容"; color: UiPalette.text-faint; font-size: 10px; wrap: word-wrap; }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: parent.height - 47px;
+        width: 100%;
+        height: 47px;
+        background: transparent;
+        Rectangle { y: 0; width: 100%; height: 1px; background: UiPalette.border; }
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 7px;
+            padding-bottom: 6px;
+            spacing: 8px;
+            Rectangle { horizontal-stretch: 1; }
+            DialogButton {
+                width: 58px;
+                text: "取消";
+                clicked => { root.close-requested(); }
+            }
+            DialogButton {
+                width: 64px;
+                text: "保存";
+                primary: true;
+                clicked => {
+                    root.save-requested(
+                        root.hotkey,
+                        root.theme,
+                        root.keep-days,
+                        root.max-records,
+                        root.auto-start
+                    );
+                }
+            }
+        }
+    }
+}
+
+export component AddFavoriteDialog inherits Rectangle {
+    in-out property <string> draft;
+    callback close-requested();
+    callback submit-requested(string);
+
+    height: 220px;
+    border-radius: 15px;
+    border-width: 1px;
+    border-color: UiPalette.glass-border;
+    background: UiPalette.dialog;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #0000004d;
+    TouchArea { }
+    init => { favorite-editor.focus(); }
+
+    Text {
+        x: 18px;
+        y: 17px;
+        text: "添加收藏";
+        color: UiPalette.text;
+        font-size: 15px;
+        font-weight: 600;
+    }
+    Rectangle {
+        x: 18px;
+        y: 58px;
+        width: parent.width - 36px;
+        height: 92px;
+        border-width: 1px;
+        border-color: favorite-editor.has-focus ? UiPalette.accent : UiPalette.border;
+        border-radius: 8px;
+        background: UiPalette.surface;
+        Text {
+            x: 10px;
+            y: 9px;
+            text: root.draft == "" ? "输入内容..." : "";
+            color: UiPalette.text-faint;
+            font-size: 13px;
+        }
+        favorite-editor := TextInput {
+            x: 10px;
+            y: 8px;
+            width: parent.width - 20px;
+            height: parent.height - 16px;
+            text <=> root.draft;
+            color: UiPalette.text;
+            font-size: 13px;
+            wrap: word-wrap;
+            key-pressed(event) => {
+                if event.text == Key.Return && event.modifiers.control && root.draft != "" {
+                    root.submit-requested(root.draft);
+                    accept
+                } else {
+                    reject
+                }
+            }
+        }
+    }
+    DialogButton {
+        x: 94px;
+        y: 169px;
+        width: 56px;
+        text: "取消";
+        clicked => { root.close-requested(); }
+    }
+    DialogButton {
+        x: 158px;
+        y: 169px;
+        width: 56px;
+        text: "添加";
+        primary: true;
+        enabled: root.draft != "";
+        clicked => { root.submit-requested(root.draft); }
+    }
+}
+
+export component ClearConfirmDialog inherits Rectangle {
+    in property <bool> favorites-only;
+    callback close-requested();
+    callback confirm-requested();
+
+    height: 158px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: UiPalette.glass-border;
+    background: UiPalette.surface-strong;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #0000004d;
+    TouchArea { }
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        Text {
+            text: root.favorites-only ? "清空收藏" : "清空历史";
+            color: UiPalette.text;
+            font-size: 15px;
+            font-weight: 600;
+        }
+        Text {
+            text: root.favorites-only ? "将删除全部收藏项目" : "将删除全部非收藏记录";
+            color: UiPalette.text-muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            height: 34px;
+            spacing: 8px;
+            Rectangle { horizontal-stretch: 1; }
+            DialogButton {
+                width: 56px;
+                text: "取消";
+                clicked => { root.close-requested(); }
+            }
+            DialogButton {
+                width: 56px;
+                text: "清空";
+                danger: true;
+                clicked => { root.confirm-requested(); }
+            }
+        }
+    }
+}
+
+export component AboutDialog inherits Rectangle {
+    in property <string> app-version;
+    callback close-requested();
+    callback project-requested();
+
+    height: 292px;
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: UiPalette.glass-border;
+    background: UiPalette.surface-strong;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #0000004d;
+    TouchArea { }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 22px;
+        width: 52px;
+        height: 52px;
+        border-radius: 12px;
+        background: #ffffff;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: @image-url("../icons/icon.png");
+            image-fit: contain;
+        }
+    }
+    Text {
+        y: 84px;
+        width: 100%;
+        height: 26px;
+        text: "SnapPaste";
+        color: UiPalette.text;
+        font-size: 20px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Text {
+        y: 115px;
+        width: 100%;
+        height: 18px;
+        text: "v" + root.app-version + "   ·   作者 21b";
+        color: UiPalette.text-muted;
+        font-size: 11px;
+        horizontal-alignment: center;
+    }
+    Rectangle {
+        x: 16px;
+        y: 153px;
+        width: parent.width - 32px;
+        height: 56px;
+        border-width: 1px;
+        border-color: github-touch.has-hover ? UiPalette.accent : UiPalette.border;
+        border-radius: 12px;
+        background: github-touch.pressed ? UiPalette.pressed
+            : github-touch.has-hover ? UiPalette.accent-soft : UiPalette.surface;
+        Image {
+            x: 12px;
+            y: 16px;
+            width: 24px;
+            height: 24px;
+            source: @image-url("icons/github.svg");
+            colorize: UiPalette.text;
+            image-fit: contain;
+        }
+        Text {
+            x: 47px;
+            y: 10px;
+            text: "GitHub";
+            color: UiPalette.text;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        Text {
+            x: 47px;
+            y: 30px;
+            text: "l21b / SnapPaste";
+            color: UiPalette.text-muted;
+            font-size: 10px;
+        }
+        Image {
+            x: parent.width - 25px;
+            y: 22px;
+            width: 12px;
+            height: 12px;
+            source: @image-url("icons/external.svg");
+            colorize: github-touch.has-hover ? UiPalette.accent : UiPalette.text-muted;
+        }
+        github-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.project-requested(); }
+        }
+        animate background, border-color { duration: 160ms; easing: ease; }
+    }
+    DialogButton {
+        x: 16px;
+        y: 236px;
+        width: parent.width - 32px;
+        height: 36px;
+        text: "知道了";
+        primary: true;
+        clicked => { root.close-requested(); }
+    }
+}

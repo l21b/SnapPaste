@@ -1,0 +1,28 @@
+export component AppTray inherits SystemTrayIcon {
+    icon: @image-url("../icons/icon.png");
+    tooltip: "SnapPaste";
+    title: "SnapPaste";
+
+    callback settings-requested();
+    callback about-requested();
+    callback quit-requested();
+    callback tray-clicked();
+
+    clicked => { root.tray-clicked(); }
+
+    Menu {
+        MenuItem {
+            title: "设置";
+            activated => { root.settings-requested(); }
+        }
+        MenuItem {
+            title: "关于";
+            activated => { root.about-requested(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "退出";
+            activated => { root.quit-requested(); }
+        }
+    }
+}

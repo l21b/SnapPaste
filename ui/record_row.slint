@@ -1,0 +1,108 @@
+import { ClipboardItemData, UiPalette } from "theme.slint";
+import { RowIconButton } from "controls.slint";
+
+export component RecordRow inherits Rectangle {
+    in property <ClipboardItemData> item;
+    callback activate(string);
+    callback remove(string);
+    callback favorite-changed(string, bool);
+    callback pinned-changed(string, bool);
+
+    height: max(root.item.has-image ? 98px : 72px, content-text.y + content-text.preferred-height + 15px);
+    background: row-touch.has-hover ? UiPalette.row-hover : transparent;
+
+    row-touch := TouchArea {
+        clicked => { root.activate(root.item.id); }
+
+        Rectangle {
+            x: 16px;
+            y: 11px;
+            width: type-text.preferred-width + 14px;
+            height: 20px;
+            border-radius: 6px;
+            background: UiPalette.accent-soft;
+
+            type-text := Text {
+                x: 7px;
+                text: root.item.type-label;
+                color: UiPalette.accent;
+                font-size: 10px;
+                font-weight: 500;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.item.has-image: Rectangle {
+            x: 16px;
+            y: 38px;
+            width: 66px;
+            height: 48px;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: UiPalette.border;
+            background: UiPalette.surface;
+
+            Image {
+                x: 3px;
+                y: 3px;
+                width: parent.width - 6px;
+                height: parent.height - 6px;
+                source: root.item.thumbnail;
+                image-fit: contain;
+            }
+        }
+
+        content-text := Text {
+            x: root.item.has-image ? 92px : 16px;
+            y: 38px;
+            width: root.item.has-image ? parent.width - 108px : parent.width - 32px;
+            height: self.preferred-height;
+            text: root.item.content;
+            color: UiPalette.text;
+            font-size: 13px;
+            wrap: word-wrap;
+            overflow: elide;
+            vertical-alignment: top;
+        }
+
+        pin-button := RowIconButton {
+            x: parent.width - 94px;
+            y: 7px;
+            icon: root.item.pinned ? @image-url("icons/pin-filled.svg") : @image-url("icons/pin.svg");
+            active: root.item.pinned;
+            tint: root.item.pinned ? UiPalette.accent : UiPalette.text-muted;
+            revealed: row-touch.has-hover || root.item.pinned;
+            clicked => { root.pinned-changed(root.item.id, !root.item.pinned); }
+        }
+
+        RowIconButton {
+            x: parent.width - 64px;
+            y: 7px;
+            icon: @image-url("icons/trash.svg");
+            danger: true;
+            revealed: row-touch.has-hover;
+            clicked => { root.remove(root.item.id); }
+        }
+
+        RowIconButton {
+            x: parent.width - 34px;
+            y: 7px;
+            icon: root.item.favorite ? @image-url("icons/star-filled.svg") : @image-url("icons/star.svg");
+            active: root.item.favorite;
+            active-tint: UiPalette.amber;
+            hover-background: UiPalette.amber-soft;
+            revealed: row-touch.has-hover || root.item.favorite;
+            clicked => { root.favorite-changed(root.item.id, !root.item.favorite); }
+        }
+
+        Rectangle {
+            x: 16px;
+            y: parent.height - 1px;
+            width: parent.width - 32px;
+            height: 1px;
+            background: UiPalette.border;
+        }
+    }
+
+    animate background { duration: 150ms; easing: ease; }
+}

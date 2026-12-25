@@ -335,11 +335,6 @@ pub fn toggle_pinned(id: i64, is_pinned: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[allow(dead_code)]
-pub fn add_clipboard_record(record: ClipboardRecord) -> Result<i64, String> {
-    add_record(record).map_err(|e| e.to_string())
-}
-
 // =============================================================================
 // 定制化业务逻辑助手
 // =============================================================================
@@ -362,29 +357,6 @@ pub fn add_custom_favorite_record_logic(content: String) -> Result<i64, String> 
     };
 
     add_record(record).map_err(|e| e.to_string())
-}
-
-/// 获取窗口保存的状态（宽、高）
-pub fn get_window_state(label: &str) -> DbResult<Option<(u32, u32)>> {
-    let conn = get_conn()?;
-    Ok(conn
-        .query_row(
-            "SELECT width, height FROM window_state WHERE label = ?1",
-            [label],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?)
-}
-
-/// 保存窗口的状态（宽、高）
-pub fn save_window_state(label: &str, width: u32, height: u32) -> DbResult<()> {
-    let conn = get_conn()?;
-    conn.execute(
-        "INSERT INTO window_state (label, width, height) VALUES (?1, ?2, ?3)
-         ON CONFLICT(label) DO UPDATE SET width = ?2, height = ?3",
-        params![label, width, height],
-    )?;
-    Ok(())
 }
 
 #[cfg(test)]

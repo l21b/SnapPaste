@@ -122,11 +122,6 @@ pub(crate) fn initialize_schema(conn: &rusqlite::Connection) -> DbResult<()> {
             id INTEGER PRIMARY KEY CHECK (id = 1),
             config TEXT NOT NULL
         );
-        CREATE TABLE IF NOT EXISTS window_state (
-            label TEXT PRIMARY KEY,
-            width INTEGER,
-            height INTEGER
-        );
         CREATE INDEX IF NOT EXISTS idx_created_at ON clipboard_history(created_at DESC);",
     )?;
 

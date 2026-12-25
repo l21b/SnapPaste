@@ -1,0 +1,360 @@
+import { UiPalette } from "theme.slint";
+
+// Animate only the visual child: the pointer target stays fixed while it lifts/scales.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <image> hover-icon: root.icon;
+    in property <brush> tint: UiPalette.text-muted;
+    in property <brush> hover-tint: UiPalette.accent;
+    in property <brush> hover-background: UiPalette.accent-soft;
+    in property <bool> active: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 34px;
+    height: 34px;
+    opacity: root.enabled ? 1 : 0.42;
+    property <float> visual-scale: button-touch.pressed ? 0.96 : 1;
+    property <length> lift: button-touch.has-hover && !button-touch.pressed ? -1px : 0px;
+    animate visual-scale, lift { duration: 200ms; easing: ease; }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + root.lift;
+        width: root.width * root.visual-scale;
+        height: root.height * root.visual-scale;
+        border-radius: 10px * root.visual-scale;
+        border-width: 1px;
+        border-color: button-touch.has-hover ? UiPalette.border : transparent;
+        background: root.active || button-touch.has-hover
+            ? (root.danger ? UiPalette.danger-soft : root.hover-background)
+            : UiPalette.surface;
+        Image {
+            width: 18px * root.visual-scale;
+            height: self.width;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: button-touch.has-hover && !root.active ? root.hover-icon : root.icon;
+            image-fit: contain;
+            colorize: root.active || button-touch.has-hover
+                ? (root.danger ? UiPalette.danger : root.hover-tint) : root.tint;
+            animate colorize { duration: 200ms; easing: ease; }
+        }
+        animate background, border-color { duration: 200ms; easing: ease; }
+    }
+    button-touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component RowIconButton inherits Rectangle {
+    in property <image> icon;
+    in property <brush> tint: UiPalette.text-muted;
+    in property <bool> active: false;
+    in property <brush> active-tint: UiPalette.accent;
+    in property <brush> hover-background: UiPalette.accent-soft;
+    in property <bool> danger: false;
+    in property <bool> revealed: true;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    opacity: root.revealed ? 1 : 0;
+    property <float> visual-scale: button-touch.pressed ? 0.95 : button-touch.has-hover ? 1.05 : 1;
+    property <length> lift: button-touch.has-hover && !button-touch.pressed ? -1px : 0px;
+    animate visual-scale, lift, opacity { duration: 160ms; easing: ease; }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + root.lift;
+        width: root.width * root.visual-scale;
+        height: root.height * root.visual-scale;
+        border-radius: 6px * root.visual-scale;
+        background: button-touch.has-hover
+            ? (root.danger ? UiPalette.danger-soft : root.hover-background) : transparent;
+        Image {
+            width: 16px * root.visual-scale;
+            height: self.width;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            source: root.icon;
+            image-fit: contain;
+            colorize: button-touch.has-hover && root.danger ? UiPalette.danger
+                : root.active || button-touch.has-hover ? root.active-tint : root.tint;
+            animate colorize { duration: 160ms; easing: ease; }
+        }
+        animate background { duration: 160ms; easing: ease; }
+    }
+    button-touch := TouchArea {
+        enabled: root.revealed;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component DialogButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 34px;
+    min-width: 56px;
+    opacity: root.enabled ? 1 : 0.5;
+    // Animate the visual only so its hit target never moves under the pointer.
+    property <float> visual-scale: root.enabled && button-touch.pressed ? 0.97 : 1;
+    property <length> lift: root.enabled && button-touch.has-hover && !button-touch.pressed ? -1px : 0px;
+    animate visual-scale, lift { duration: 160ms; easing: ease; }
+
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + root.lift;
+        width: root.width * root.visual-scale;
+        height: root.height * root.visual-scale;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: root.primary
+            ? UiPalette.accent
+            : root.danger
+                ? UiPalette.danger
+                : UiPalette.border;
+        background: root.primary
+            ? (button-touch.pressed ? #1d4ed8 : button-touch.has-hover ? #3474eb : UiPalette.accent)
+            : root.danger
+                ? (button-touch.pressed ? #dc2626 : button-touch.has-hover ? #f35a5a : UiPalette.danger)
+                : button-touch.pressed
+                    ? UiPalette.pressed
+                    : button-touch.has-hover
+                        ? UiPalette.hover
+                        : UiPalette.surface;
+        Text {
+            text: root.text;
+            color: root.primary || root.danger ? #ffffff : UiPalette.text;
+            font-size: 13px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        animate background, border-color { duration: 160ms; easing: ease; }
+    }
+    button-touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder-text;
+    in property <bool> enabled: true;
+    in property <bool> centered: false;
+    callback edited(string);
+
+    height: 32px;
+    border-width: 1px;
+    border-radius: 8px;
+    border-color: editor.has-focus ? UiPalette.accent : UiPalette.border;
+    background: root.enabled ? UiPalette.surface : UiPalette.window;
+    forward-focus: editor;
+
+    if editor.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-width: 2px;
+        border-radius: 11px;
+        border-color: UiPalette.accent-soft;
+    }
+
+    Text {
+        x: 9px;
+        width: parent.width - 18px;
+        text: root.text == "" ? root.placeholder-text : "";
+        color: UiPalette.text-faint;
+        font-size: 12px;
+        horizontal-alignment: root.centered ? center : left;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    editor := TextInput {
+        x: 9px;
+        width: parent.width - 18px;
+        height: 100%;
+        text <=> root.text;
+        enabled: root.enabled;
+        color: UiPalette.text;
+        font-size: 12px;
+        single-line: true;
+        horizontal-alignment: root.centered ? center : left;
+        vertical-alignment: center;
+        edited => { root.edited(self.text); }
+    }
+
+    animate border-color { duration: 100ms; }
+}
+
+export component SearchField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder-text;
+    callback edited(string);
+    public function focus-input() { editor.focus(); }
+
+    height: 38px;
+    border-width: 1px;
+    border-radius: 10px;
+    border-color: editor.has-focus ? UiPalette.accent : UiPalette.border;
+    background: UiPalette.window;
+    forward-focus: editor;
+
+    if editor.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-width: 2px;
+        border-radius: 13px;
+        border-color: UiPalette.accent-soft;
+    }
+
+    Image {
+        x: 12px;
+        y: 11px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("icons/search.svg");
+        colorize: UiPalette.text-muted;
+    }
+
+    Text {
+        x: 36px;
+        width: parent.width - 48px;
+        text: root.text == "" ? root.placeholder-text : "";
+        color: UiPalette.text-muted;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    editor := TextInput {
+        x: 36px;
+        width: root.text == "" ? parent.width - 48px : parent.width - 72px;
+        height: 100%;
+        text <=> root.text;
+        color: UiPalette.text;
+        font-size: 13px;
+        single-line: true;
+        vertical-alignment: center;
+        edited => { root.edited(self.text); }
+    }
+
+    if root.text != "": RowIconButton {
+        x: parent.width - 30px;
+        y: 5px;
+        icon: @image-url("icons/close.svg");
+        tint: UiPalette.text-faint;
+        clicked => {
+            root.text = "";
+            root.edited("");
+            editor.focus();
+        }
+    }
+}
+
+export component ToggleSwitch inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+
+    width: 42px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.checked ? UiPalette.accent : UiPalette.border;
+    background: root.checked ? UiPalette.accent : UiPalette.surface;
+
+    Rectangle {
+        x: root.checked ? 20px : 3px;
+        y: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: #ffffff;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000042;
+        animate x { duration: 140ms; easing: ease-in-out; }
+    }
+
+    TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// Shared dropdown keeps both themes consistent instead of using the platform widget palette.
+export component SelectField inherits Rectangle {
+    in property <[string]> options;
+    in property <string> value;
+    property <int> keyboard-index: -1;
+    callback selected(string);
+    height: 32px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: keys.has-focus ? UiPalette.accent : UiPalette.border;
+    background: UiPalette.surface;
+    forward-focus: keys;
+    Text { x: 9px; width: parent.width - 30px; text: root.value; color: UiPalette.text; font-size: 12px; vertical-alignment: center; overflow: elide; }
+    Image { x: parent.width - 23px; y: 9px; width: 14px; height: 14px; source: @image-url("icons/chevron-down.svg"); colorize: UiPalette.text-muted; }
+    TouchArea { clicked => { root.keyboard-index = -1; keys.focus(); popup.show(); } }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
+                popup.show(); accept
+            } else { reject }
+        }
+    }
+    popup := PopupWindow {
+        y: root.height + 2px;
+        width: root.width;
+        height: root.options.length * 32px + 8px;
+        close-policy: close-on-click-outside;
+        forward-focus: popup-keys;
+        popup-keys := FocusScope {
+            key-pressed(event) => {
+                if event.text == Key.DownArrow {
+                    root.keyboard-index = min(root.options.length - 1, root.keyboard-index + 1); accept
+                } else if event.text == Key.UpArrow {
+                    root.keyboard-index = max(0, root.keyboard-index - 1); accept
+                } else if event.text == Key.Return {
+                    if root.keyboard-index >= 0 { root.selected(root.options[root.keyboard-index]); }
+                    popup.close(); accept
+                } else if event.text == Key.Escape { popup.close(); accept }
+                else { reject }
+            }
+        }
+        Rectangle {
+            background: UiPalette.surface-strong;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: UiPalette.border;
+            VerticalLayout {
+                padding: 4px;
+                for option[index] in root.options: Rectangle {
+                    height: 32px;
+                    border-radius: 5px;
+                    background: touch.has-hover || (root.keyboard-index >= 0 ? index == root.keyboard-index : option == root.value) ? UiPalette.accent-soft : transparent;
+                    Text { x: 8px; width: parent.width - 16px; text: option; color: UiPalette.text; font-size: 12px; vertical-alignment: center; }
+                    touch := TouchArea { clicked => { root.selected(option); popup.close(); } }
+                }
+            }
+        }
+    }
+}

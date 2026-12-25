@@ -1,6 +1,5 @@
 fn main() {
-    println!("cargo:rerun-if-changed=ui/main.slint");
-    println!("cargo:rerun-if-changed=ui/icons");
+    println!("cargo:rerun-if-changed=ui");
     println!("cargo:rerun-if-changed=icons/icon.ico");
     slint_build::compile("ui/main.slint").expect("failed to compile Slint UI");
 
