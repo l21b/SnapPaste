@@ -18,7 +18,8 @@ A lightweight clipboard history tool built with Rust + Slint, quick access, fast
 - Pin, favorite, delete, and clear records
 - Favorites import/export (JSON)
 - Window appears at the mouse position
-- Light/Dark theme support
+- Privacy filtering for password manager clipboard entries
+- Light/Dark theme support with automatic system theme sync
 
 ## Current Version Notes
 
@@ -30,6 +31,6 @@ A lightweight clipboard history tool built with Rust + Slint, quick access, fast
 - Slint
 - SQLite (rusqlite)
 - arboard
-- enigo
+- windows-sys (native Windows window & input control)
 - clipboard-master
 
